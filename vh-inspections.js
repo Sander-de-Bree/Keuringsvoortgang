@@ -14,45 +14,36 @@
     { title: 'Controle eindsluitingen MS-kabelcircuit', formName: 'MSK-11' }
   ];
   const migrationIdPrefix = 'vh-template-v2-';
-
   function createVHInspections(existing) {
     const retained = existing.filter(item => !vhSections.includes(item.section));
-    vhSections.forEach(section => {
-      vhInspectionTemplates.forEach((template, index) => {
-        retained.push({
-          id: `${migrationIdPrefix}${section}-${index + 1}`,
-          section,
-          title: template.title,
-          formName: template.formName,
-          status: 'Niet gestart',
-          owner: ''
-        });
-      });
-    });
+    vhSections.forEach(section => vhInspectionTemplates.forEach((template, index) => retained.push({
+      id: `${migrationIdPrefix}${section}-${index + 1}`, section,
+      title: template.title, formName: template.formName, status: 'Niet gestart', owner: ''
+    })));
     return retained;
   }
-
   const originalDefaultInspections = defaultInspections;
   defaultInspections = () => createVHInspections(originalDefaultInspections());
-
   const originalNormalizeInspections = normalizeInspections;
   normalizeInspections = raw => {
     const normalized = originalNormalizeInspections(raw);
     if (normalized.some(item => String(item.id).startsWith(migrationIdPrefix))) return normalized;
-
     const migrated = createVHInspections(normalized);
-    if (database) {
-      database.ref('keuringsvoortgang/inspections').set(migrated).catch(error => {
-        console.error(error);
-        showToast('De nieuwe VH-keuringen konden niet naar Firebase worden opgeslagen.');
-      });
-    }
+    if (database) database.ref('keuringsvoortgang/inspections').set(migrated).catch(error => {
+      console.error(error);
+      showToast('De nieuwe VH-keuringen konden niet naar Firebase worden opgeslagen.');
+    });
     return migrated;
   };
 })();
 
-/* Firebase Authentication with admin approval for new editor accounts. */
+/* Firebase Authentication with admin approval for editor accounts. */
 (() => {
+  // index.html and form-name.js have both historically loaded this script.
+  // Keep the initialization idempotent to avoid duplicate controls/listeners.
+  if (window.__firebaseApprovalUiInitialized) return;
+  window.__firebaseApprovalUiInitialized = true;
+
   const ADMIN_UID = 'e4pSID42LOdcnLHStTz1URPXBTf1';
   const ADMIN_EMAIL = 'sanderdebree@hotmail.nl';
   const authScript = document.createElement('script');
@@ -64,214 +55,116 @@
   function initializeFirebaseAuthentication() {
     let auth;
     try { auth = firebase.auth(); }
-    catch (error) {
-      console.error(error);
-      showToast('Firebase Authentication is niet beschikbaar.');
-      return;
-    }
+    catch (error) { console.error(error); showToast('Firebase Authentication is niet beschikbaar.'); return; }
 
-    // Remove the former client-side password prompt; Database Rules are the authority.
     document.getElementById('change-password-dialog')?.remove();
     const actions = document.querySelector('.topbar-actions');
     const authButton = document.createElement('button');
-    authButton.className = 'theme-toggle';
-    authButton.type = 'button';
-    authButton.textContent = 'Inloggen';
-    authButton.setAttribute('aria-label', 'Inloggen');
+    authButton.className = 'theme-toggle'; authButton.type = 'button'; authButton.textContent = 'Inloggen';
     actions.insertBefore(authButton, document.getElementById('theme-toggle'));
 
     const loginDialog = document.createElement('dialog');
     loginDialog.className = 'inspection-dialog';
     loginDialog.innerHTML = `<form id="firebase-auth-form"><div class="dialog-heading"><div><p class="eyebrow">FIREBASE-AUTHENTICATIE</p><h2 data-auth-title>Inloggen</h2></div><button class="icon-button" type="button" data-close-auth aria-label="Sluiten">×</button></div><p class="delete-description" data-auth-description>Log in om wijzigingen op te slaan. Nieuwe accounts moeten eerst door de beheerder worden goedgekeurd.</p><label class="form-field">E-mailadres<input name="email" type="email" required autocomplete="username" value="${ADMIN_EMAIL}"></label><label class="form-field">Wachtwoord<input name="password" type="password" required minlength="6" autocomplete="current-password"></label><p class="delete-error" data-auth-error role="alert"></p><div class="dialog-actions"><button class="button button-secondary" type="button" data-auth-mode>Account aanvragen</button><button class="button button-secondary" type="button" data-close-auth>Annuleren</button><button class="button button-primary" type="submit">Inloggen</button></div></form>`;
     document.body.append(loginDialog);
-
-    const authForm = loginDialog.querySelector('#firebase-auth-form');
-    const emailInput = authForm.elements.email;
-    const passwordInput = authForm.elements.password;
+    const form = loginDialog.querySelector('#firebase-auth-form');
+    const emailInput = form.elements.email, passwordInput = form.elements.password;
+    const errorText = loginDialog.querySelector('[data-auth-error]');
     const title = loginDialog.querySelector('[data-auth-title]');
     const description = loginDialog.querySelector('[data-auth-description]');
-    const error = loginDialog.querySelector('[data-auth-error]');
-    const submitButton = authForm.querySelector('[type="submit"]');
+    const submit = form.querySelector('[type="submit"]');
     const modeButton = loginDialog.querySelector('[data-auth-mode]');
-    let registering = false;
-    let pendingChange = null;
-
-    function setMode(isRegistering) {
-      registering = isRegistering;
-      title.textContent = registering ? 'Account aanvragen' : 'Inloggen';
-      description.textContent = registering
-        ? 'Maak een account aan. Je kunt pas wijzigingen opslaan nadat de beheerder je aanvraag heeft goedgekeurd.'
-        : 'Log in om wijzigingen op te slaan. Nieuwe accounts moeten eerst door de beheerder worden goedgekeurd.';
-      submitButton.textContent = registering ? 'Account aanvragen' : 'Inloggen';
-      modeButton.textContent = registering ? 'Terug naar inloggen' : 'Account aanvragen';
-      passwordInput.autocomplete = registering ? 'new-password' : 'current-password';
-      error.textContent = '';
+    let registering = false, pendingChange = null;
+    function setMode(register) {
+      registering = register;
+      title.textContent = register ? 'Account aanvragen' : 'Inloggen';
+      description.textContent = register ? 'Maak een account aan. Wijzigingen zijn pas mogelijk na goedkeuring door de beheerder.' : 'Log in om wijzigingen op te slaan. Nieuwe accounts moeten eerst worden goedgekeurd.';
+      submit.textContent = register ? 'Account aanvragen' : 'Inloggen';
+      modeButton.textContent = register ? 'Terug naar inloggen' : 'Account aanvragen';
+      passwordInput.autocomplete = register ? 'new-password' : 'current-password';
+      errorText.textContent = '';
     }
-
-    function openLogin() {
-      setMode(false);
-      error.textContent = '';
-      if (!loginDialog.open) loginDialog.showModal();
-      setTimeout(() => emailInput.focus(), 0);
-    }
-
+    function openLogin() { setMode(false); loginDialog.showModal(); }
     loginDialog.querySelectorAll('[data-close-auth]').forEach(button => button.addEventListener('click', () => loginDialog.close()));
     loginDialog.addEventListener('click', event => { if (event.target === loginDialog) loginDialog.close(); });
     modeButton.addEventListener('click', () => setMode(!registering));
-    authButton.addEventListener('click', async () => {
-      if (auth.currentUser) {
-        try { await auth.signOut(); }
-        catch (signOutError) { console.error(signOutError); showToast('Uitloggen is niet gelukt.'); }
-      } else openLogin();
-    });
+    authButton.addEventListener('click', () => auth.currentUser ? auth.signOut().catch(console.error) : openLogin());
 
-    authForm.addEventListener('submit', async event => {
-      event.preventDefault();
-      error.textContent = '';
-      const email = String(emailInput.value).trim();
-      const password = String(passwordInput.value);
+    form.addEventListener('submit', async event => {
+      event.preventDefault(); errorText.textContent = '';
+      const email = String(emailInput.value).trim(), password = String(passwordInput.value);
       try {
         if (registering) {
           const credential = await auth.createUserWithEmailAndPassword(email, password);
           await database.ref(`accessRequests/${credential.user.uid}`).set({ email, status: 'pending', requestedAt: firebase.database.ServerValue.TIMESTAMP });
-          await auth.signOut();
-          loginDialog.close();
-          setMode(false);
-          showToast('Account aangevraagd; wacht op goedkeuring van de beheerder.');
-          return;
+          await auth.signOut(); loginDialog.close(); setMode(false);
+          showToast('Account aangevraagd; wacht op goedkeuring van de beheerder.'); return;
         }
-
-        const credential = await auth.signInWithEmailAndPassword(email, password);
-        const user = credential.user;
-        const approval = user.uid === ADMIN_UID
-          ? { approved: true }
-          : (await database.ref(`accessControl/${user.uid}/approved`).once('value')).val();
-        if (user.uid !== ADMIN_UID && approval !== true) {
-          await auth.signOut();
-          error.textContent = 'Dit account is nog niet goedgekeurd door de beheerder.';
-          return;
-        }
-        passwordInput.value = '';
-        loginDialog.close();
-        showToast(user.uid === ADMIN_UID ? 'Beheerder ingelogd.' : 'Ingelogd.');
-        if (pendingChange) {
-          const action = pendingChange;
-          pendingChange = null;
-          action();
-        }
-      } catch (authError) {
-        console.error(authError);
-        error.textContent = authError.code === 'auth/email-already-in-use'
-          ? 'Voor dit e-mailadres bestaat al een account. Log in of vraag de beheerder om goedkeuring.'
-          : 'Aanmelden is niet gelukt. Controleer je gegevens en of E-mail/wachtwoord is ingeschakeld in Firebase Authentication.';
+        const credential = await auth.signInWithEmailAndPassword(email, password), user = credential.user;
+        const approved = user.uid === ADMIN_UID || (await database.ref(`accessControl/${user.uid}/approved`).once('value')).val() === true;
+        if (!approved) { await auth.signOut(); errorText.textContent = 'Dit account is nog niet goedgekeurd door de beheerder.'; return; }
+        passwordInput.value = ''; loginDialog.close(); showToast(user.uid === ADMIN_UID ? 'Beheerder ingelogd.' : 'Ingelogd.');
+        if (pendingChange) { const action = pendingChange; pendingChange = null; action(); }
+      } catch (error) {
+        console.error(error);
+        errorText.textContent = error.code === 'auth/email-already-in-use' ? 'Voor dit e-mailadres bestaat al een account. Log in of vraag de beheerder om goedkeuring.' : 'Aanmelden is niet gelukt. Controleer je gegevens en of E-mail/wachtwoord is ingeschakeld.';
       }
     });
 
     const approvalDialog = document.createElement('dialog');
     approvalDialog.className = 'inspection-dialog';
-    approvalDialog.innerHTML = '<div class="dialog-heading"><div><p class="eyebrow">BEHEER</p><h2>Accountaanvragen</h2></div><button class="icon-button" type="button" data-close-approvals aria-label="Sluiten">×</button></div><p class="delete-description">Geef alleen vertrouwde accounts schrijfrechten. Goedkeuringen worden opgeslagen in Firebase.</p><div data-approval-list aria-live="polite"></div><div class="dialog-actions"><button class="button button-secondary" type="button" data-close-approvals>Sluiten</button></div>';
+    approvalDialog.innerHTML = '<div class="dialog-heading"><div><p class="eyebrow">BEHEER</p><h2>Accountaanvragen</h2></div><button class="icon-button" type="button" data-close-approvals aria-label="Sluiten">×</button></div><p class="delete-description">Geef alleen vertrouwde accounts schrijfrechten.</p><div data-approval-list aria-live="polite"></div><div class="dialog-actions"><button class="button button-secondary" type="button" data-close-approvals>Sluiten</button></div>';
     document.body.append(approvalDialog);
     const approvalList = approvalDialog.querySelector('[data-approval-list]');
     approvalDialog.querySelectorAll('[data-close-approvals]').forEach(button => button.addEventListener('click', () => approvalDialog.close()));
     approvalDialog.addEventListener('click', event => { if (event.target === approvalDialog) approvalDialog.close(); });
-
     const approvalsButton = document.createElement('button');
-    approvalsButton.className = 'theme-toggle';
-    approvalsButton.type = 'button';
-    approvalsButton.textContent = 'Aanvragen';
-    approvalsButton.hidden = true;
+    approvalsButton.className = 'theme-toggle'; approvalsButton.type = 'button'; approvalsButton.textContent = 'Aanvragen'; approvalsButton.hidden = true;
     actions.insertBefore(approvalsButton, document.getElementById('theme-toggle'));
 
     async function renderApprovals() {
       approvalList.textContent = 'Aanvragen laden…';
       try {
-        const [requestsSnapshot, accessSnapshot] = await Promise.all([
-          database.ref('accessRequests').once('value'),
-          database.ref('accessControl').once('value')
+        const [requestSnapshot, accessSnapshot] = await Promise.all([
+          database.ref('accessRequests').once('value'), database.ref('accessControl').once('value')
         ]);
-        const requests = requestsSnapshot.val() || {};
-        const access = accessSnapshot.val() || {};
+        const requests = requestSnapshot.val() || {}, access = accessSnapshot.val() || {};
         const entries = Object.entries(requests);
-        if (!entries.length) {
-          approvalList.textContent = 'Er zijn geen openstaande aanvragen.';
-          return;
-        }
+        if (!entries.length) { approvalList.textContent = 'Er zijn geen aanvragen.'; return; }
         approvalList.innerHTML = entries.map(([uid, request]) => {
-          const approved = access[uid]?.approved === true;
-          const safeEmail = escapeHTML(String(request.email || uid));
-          const safeUid = escapeHTML(uid);
-          return `<div class="form-field" style="border-bottom:1px solid var(--line);padding:10px 0"><strong>${safeEmail}</strong><small style="display:block;overflow-wrap:anywhere">UID: ${safeUid}</small><small>${approved ? 'Goedgekeurd' : 'Wacht op goedkeuring'}</small><div class="dialog-actions" style="margin-top:8px">${approved ? `<button class="button button-secondary" type="button" data-revoke-uid="${safeUid}">Toegang intrekken</button>` : `<button class="button button-primary" type="button" data-approve-uid="${safeUid}">Goedkeuren</button>`}</div></div>`;
+          const approved = access[uid]?.approved === true, safeUid = escapeHTML(uid);
+          return `<div class="form-field" style="border-bottom:1px solid var(--line);padding:10px 0"><strong>${escapeHTML(String(request.email || uid))}</strong><small style="display:block;overflow-wrap:anywhere">UID: ${safeUid}</small><small>${approved ? 'Goedgekeurd' : 'Wacht op goedkeuring'}</small><div class="dialog-actions" style="margin-top:8px">${approved ? `<button class="button button-secondary" type="button" data-revoke-uid="${safeUid}">Toegang intrekken</button>` : `<button class="button button-primary" type="button" data-approve-uid="${safeUid}">Goedkeuren</button>`}</div></div>`;
         }).join('');
         approvalList.querySelectorAll('[data-approve-uid]').forEach(button => button.addEventListener('click', async () => {
-          try {
-            await database.ref(`accessControl/${button.dataset.approveUid}`).set({ approved: true, approvedAt: firebase.database.ServerValue.TIMESTAMP, approvedBy: ADMIN_UID });
-            showToast('Account goedgekeurd; schrijfrechten zijn actief.');
-            await renderApprovals();
-          } catch (approvalError) {
-            console.error(approvalError);
-            showToast('Goedkeuren is mislukt. Controleer de Firebase-regels.');
-          }
+          try { await database.ref(`accessControl/${button.dataset.approveUid}`).set({ approved: true, approvedAt: firebase.database.ServerValue.TIMESTAMP, approvedBy: ADMIN_UID }); showToast('Account goedgekeurd.'); await renderApprovals(); }
+          catch (error) { console.error(error); showToast('Goedkeuren mislukt. Controleer de gepubliceerde Firebase-regels.'); }
         }));
         approvalList.querySelectorAll('[data-revoke-uid]').forEach(button => button.addEventListener('click', async () => {
-          try {
-            await database.ref(`accessControl/${button.dataset.revokeUid}`).remove();
-            showToast('Toegang ingetrokken.');
-            await renderApprovals();
-          } catch (approvalError) {
-            console.error(approvalError);
-            showToast('Toegang intrekken is mislukt.');
-          }
+          try { await database.ref(`accessControl/${button.dataset.revokeUid}`).remove(); showToast('Toegang ingetrokken.'); await renderApprovals(); }
+          catch (error) { console.error(error); showToast('Toegang intrekken mislukt.'); }
         }));
-      } catch (loadError) {
-        console.error(loadError);
-        approvalList.textContent = 'Aanvragen konden niet worden geladen. Controleer de Firebase-regels.';
+      } catch (error) {
+        console.error('Firebase accountaanvragen lezen mislukt:', error);
+        approvalList.textContent = `Aanvragen konden niet worden geladen (${error.code || error.message || 'Firebase-fout'}). Controleer of de gepubliceerde regels de beheerder toegang geven tot accessRequests en accessControl.`;
       }
     }
-
     approvalsButton.addEventListener('click', async () => {
       if (auth.currentUser?.uid !== ADMIN_UID) return;
-      approvalDialog.showModal();
-      await renderApprovals();
+      approvalDialog.showModal(); await renderApprovals();
     });
 
     withChangeAuthorization = action => {
       const user = auth.currentUser;
-      if (!user) {
-        pendingChange = action;
-        openLogin();
-        return;
-      }
-      if (user.uid === ADMIN_UID) {
-        action();
-        return;
-      }
-      database.ref(`accessControl/${user.uid}/approved`).once('value').then(snapshot => {
-        if (snapshot.val() === true) action();
-        else showToast('Je account heeft nog geen schrijfrechten.');
-      }).catch(error => {
-        console.error(error);
-        showToast('Je schrijfrechten konden niet worden gecontroleerd.');
-      });
+      if (!user) { pendingChange = action; openLogin(); return; }
+      if (user.uid === ADMIN_UID) { action(); return; }
+      database.ref(`accessControl/${user.uid}/approved`).once('value').then(snapshot => snapshot.val() === true ? action() : showToast('Je account heeft nog geen schrijfrechten.')).catch(error => { console.error(error); showToast('Je schrijfrechten konden niet worden gecontroleerd.'); });
     };
-
     auth.onAuthStateChanged(user => {
       const isAdmin = user?.uid === ADMIN_UID;
       authButton.textContent = user ? 'Uitloggen' : 'Inloggen';
-      authButton.setAttribute('aria-label', isAdmin ? 'Beheerder uitloggen' : (user ? 'Uitloggen' : 'Inloggen'));
       approvalsButton.hidden = !isAdmin;
       changeAuthorized = Boolean(user);
-      if (user && pendingChange && (isAdmin)) {
-        const action = pendingChange;
-        pendingChange = null;
-        action();
-      }
-    }, error => {
-      console.error(error);
-      showToast('De Firebase-inlogstatus kon niet worden gecontroleerd.');
-    });
-
-    const style = document.createElement('style');
-    style.textContent = '.topbar-actions #theme-toggle{margin-left:8px}.topbar-actions button{white-space:nowrap}.inspection-dialog [hidden]{display:none}@media(max-width:520px){.topbar-actions{gap:6px}.topbar-actions button{font-size:11px;padding:8px}}';
-    document.head.append(style);
+      if (isAdmin && pendingChange) { const action = pendingChange; pendingChange = null; action(); }
+    }, error => { console.error(error); showToast('De Firebase-inlogstatus kon niet worden gecontroleerd.'); });
   }
 })();

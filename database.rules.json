@@ -9,16 +9,14 @@
       }
     },
     "accessRequests": {
+      ".read": "auth != null && auth.uid === 'e4pSID42LOdcnLHStTz1URPXBTf1'",
       "$uid": {
-        ".read": "auth != null && auth.uid === 'e4pSID42LOdcnLHStTz1URPXBTf1'",
         ".write": "auth != null && auth.uid === $uid"
       }
     },
     "accessControl": {
-      "$uid": {
-        ".read": "auth != null && (auth.uid === 'e4pSID42LOdcnLHStTz1URPXBTf1' || auth.uid === $uid)",
-        ".write": "auth != null && auth.uid === 'e4pSID42LOdcnLHStTz1URPXBTf1'"
-      }
+      ".read": "auth != null && auth.uid === 'e4pSID42LOdcnLHStTz1URPXBTf1'",
+      ".write": "auth != null && auth.uid === 'e4pSID42LOdcnLHStTz1URPXBTf1'"
     }
   }
 }
