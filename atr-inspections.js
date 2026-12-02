@@ -1,4 +1,4 @@
-/* One-time replacement of the inspection lists inside CDG rooms ATR 1, ATR 3 and ATR 5. */
+/* Adds the requested LS-cable checks to the CDG rooms ATR 1, ATR 3 and ATR 5. */
 (() => {
   const atrRooms = ['ATR 1', 'ATR 3', 'ATR 5'];
   const atrTemplates = [
@@ -7,60 +7,85 @@
     { title: 'Controle aandraaimomenten aansluitingen', formName: 'TR-03' },
     { title: 'Controle aansluitingen LS-kabels', formName: 'TR-04' },
     { title: 'Controle aansluiten LS, data, communicatie en signaal', formName: 'TR-05' },
-    { title: 'Controle installatie conform UO en fabrikant voorschriften', formName: 'TR-06' }
+    { title: 'Controle installatie conform UO en fabrikant voorschriften', formName: 'TR-06' },
+    { title: 'Controle bevestiging en ondersteuning LS-kabels', formName: 'LSK-06' },
+    { title: 'Controle labeling en afwerking LS-kabels', formName: 'LSK-07' },
+    { title: 'Controle isolatie weerstand LS-kabels', formName: 'LSK-08' },
+    { title: 'Controle aansluiting en eindmontage LS-kabels', formName: 'LSK-09' }
   ];
-  const idPrefix = 'cdg-atr-template-v1-';
+  const idPrefix = 'cdg-atr-template-v2-';
+  const lskPrefix = 'cdg-atr-lsk-v1-';
 
-  function replaceAtrInspections(existing) {
-    const retained = existing.filter(item => !(item.section === 'CDG' && atrRooms.includes(item.subsection)));
-    atrRooms.forEach(room => atrTemplates.forEach((template, index) => retained.push({
-      id: `${idPrefix}${room.replaceAll(' ', '-')}-${index + 1}`,
-      section: 'CDG', subsection: room,
-      title: template.title, formName: template.formName,
-      status: 'Niet gestart', owner: ''
-    })));
-    return retained;
+  function ensureAtrInspections(existing) {
+    const result = existing.slice();
+
+    atrRooms.forEach(room => {
+      atrTemplates.forEach((template, index) => {
+        const stableId = `${index < 6 ? 'cdg-atr-template-v1-' : lskPrefix}${room.replaceAll(' ', '-')}-${index < 6 ? index + 1 : index - 5}`;
+        const existingTemplate = result.find(item => item.section === 'CDG' && item.subsection === room &&
+          (item.id === stableId || (!String(item.id).startsWith(lskPrefix) && index >= 6 && item.formName === template.formName)));
+        if (existingTemplate) return;
+
+        // The original ATR list is kept intact; these four stable IDs add the requested LS checks.
+        if (index >= 6) {
+          result.push({
+            id: `${lskPrefix}${room.replaceAll(' ', '-')}-${index - 5}`,
+            section: 'CDG', subsection: room,
+            title: template.title, formName: template.formName,
+            status: 'Niet gestart', owner: ''
+          });
+          return;
+        }
+
+        // The first six entries may come from old templates or custom records. Do not replace existing entries.
+        const hasTemplate = result.some(item => item.section === 'CDG' && item.subsection === room &&
+          (String(item.id).startsWith('cdg-atr-template-v1-') || item.formName === template.formName));
+        if (!hasTemplate) {
+          result.push({
+            id: `${idPrefix}${room.replaceAll(' ', '-')}-${index + 1}`,
+            section: 'CDG', subsection: room,
+            title: template.title, formName: template.formName,
+            status: 'Niet gestart', owner: ''
+          });
+        }
+      });
+    });
+    return result;
   }
 
-  // Apply the template to empty/new local datasets as well as downloaded data.
   const previousDefaults = defaultInspections;
-  defaultInspections = () => replaceAtrInspections(previousDefaults());
+  defaultInspections = () => ensureAtrInspections(previousDefaults());
 
-  // Make the new list visible immediately, but only persist the one-time migration
-  // when the authenticated administrator is online (public readers cannot write).
   const previousNormalize = normalizeInspections;
-  normalizeInspections = raw => {
-    const normalized = previousNormalize(raw);
-    if (atrRooms.every(room => normalized.some(item => item.section === 'CDG' && item.subsection === room && String(item.id).startsWith(idPrefix)))) {
-      return normalized;
-    }
-    const migrated = replaceAtrInspections(normalized);
-    const auth = window.firebase?.apps?.length ? firebase.auth() : null;
-    const adminUid = 'e4pSID42LOdcnLHStTz1URPXBTf1';
-    if (database && auth?.currentUser?.uid === adminUid) {
-      database.ref('keuringsvoortgang/inspections').set(migrated).catch(error => {
-        console.error(error);
-        showToast('De nieuwe ATR-keuringen konden niet naar Firebase worden opgeslagen.');
-      });
-    }
-    return migrated;
-  };
+  normalizeInspections = raw => ensureAtrInspections(previousNormalize(raw));
 
-  // If the data arrived before the admin signed in, persist the migration after login.
-  function persistATRMigrationForAdmin(user) {
-    if (!database || user?.uid !== 'e4pSID42LOdcnLHStTz1URPXBTf1') return;
-    database.ref('keuringsvoortgang/inspections').once('value').then(snapshot => {
-      const current = previousNormalize(Array.isArray(snapshot.val()) ? snapshot.val() : Object.values(snapshot.val() || {}));
-      const alreadyMigrated = atrRooms.every(room => current.some(item => item.section === 'CDG' && item.subsection === room && String(item.id).startsWith(idPrefix)));
-      if (!alreadyMigrated) return database.ref('keuringsvoortgang/inspections').set(replaceAtrInspections(current));
-    }).catch(error => {
-      console.error(error);
-      showToast('De ATR-keuringen konden niet worden bijgewerkt. Controleer Firebase-rechten.');
+  inspections = ensureAtrInspections(inspections);
+  render();
+
+  let authListenerAttached = false;
+  function attachAdminMigrationListener() {
+    if (authListenerAttached || !window.firebase?.apps?.length || typeof firebase.auth !== 'function' || !database) return;
+    authListenerAttached = true;
+    firebase.auth().onAuthStateChanged(user => {
+      if (user?.uid !== 'e4pSID42LOdcnLHStTz1URPXBTf1') return;
+      database.ref('keuringsvoortgang/inspections').once('value').then(snapshot => {
+        const value = snapshot.val();
+        const raw = Array.isArray(value) ? value : Object.values(value || {});
+        const current = previousNormalize(raw);
+        const migrated = ensureAtrInspections(current);
+        if (migrated.length !== current.length) {
+          return database.ref('keuringsvoortgang/inspections').set(migrated);
+        }
+      }).catch(error => {
+        console.error(error);
+        showToast('De ATR-keuringen konden niet naar Firebase worden opgeslagen. Controleer je beheerdersrechten.');
+      });
     });
   }
 
-  if (window.firebase?.apps?.length) firebase.auth().onAuthStateChanged(persistATRMigrationForAdmin);
-  else window.addEventListener('load', () => {
-    if (window.firebase?.apps?.length) firebase.auth().onAuthStateChanged(persistATRMigrationForAdmin);
-  }, { once: true });
+  const authTimer = setInterval(() => {
+    attachAdminMigrationListener();
+    if (authListenerAttached) clearInterval(authTimer);
+  }, 250);
+  setTimeout(() => clearInterval(authTimer), 15000);
 })();
