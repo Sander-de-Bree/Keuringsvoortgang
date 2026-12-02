@@ -13,41 +13,49 @@
     { title: 'Controle isolatie weerstand LS-kabels', formName: 'LSK-08' },
     { title: 'Controle aansluiting en eindmontage LS-kabels', formName: 'LSK-09' }
   ];
-  const idPrefix = 'cdg-atr-template-v2-';
+  const groundingChecks = [
+    { title: 'Controle ontwerp en uitgangspunten aarding', formName: 'AAR-01' },
+    { title: 'Controle aarding installatieonderdelen', formName: 'AAR-02' },
+    { title: 'Controle aardnet en aardverbindingen', formName: 'AAR-03' },
+    { title: 'Controle aarding kabels en installatie onderdelen', formName: 'AAR-05' },
+    { title: 'Controle constructieve aarding en potentiaalvereffening', formName: 'AAR-06' },
+    { title: 'Controle aardingsmeting eindresultaat aardingsinstallatie', formName: 'AAR-07' },
+    { title: 'Controle herleidbaarheid en volledigheid aardingsmetingen / cold-wire testen', formName: 'AAR-08' }
+  ];
+  const originalPrefix = 'cdg-atr-template-v1-';
   const lskPrefix = 'cdg-atr-lsk-v1-';
+  const groundingPrefix = 'cdg-atr-grounding-v1-';
+
+  function isLegacyCombinedGrounding(item, room) {
+    return item.section === 'CDG' && item.subsection === room &&
+      (item.formName === 'AAR' || item.title === 'Gecombineerde aarding');
+  }
 
   function ensureAtrInspections(existing) {
-    const result = existing.slice();
+    // Replace only the former combined AAR entry; preserve every other ATR record/status.
+    const result = existing.filter(item => !atrRooms.some(room => isLegacyCombinedGrounding(item, room)));
 
     atrRooms.forEach(room => {
-      atrTemplates.forEach((template, index) => {
-        const stableId = `${index < 6 ? 'cdg-atr-template-v1-' : lskPrefix}${room.replaceAll(' ', '-')}-${index < 6 ? index + 1 : index - 5}`;
-        const existingTemplate = result.find(item => item.section === 'CDG' && item.subsection === room &&
-          (item.id === stableId || (!String(item.id).startsWith(lskPrefix) && index >= 6 && item.formName === template.formName)));
-        if (existingTemplate) return;
-
-        // The original ATR list is kept intact; these four stable IDs add the requested LS checks.
-        if (index >= 6) {
-          result.push({
-            id: `${lskPrefix}${room.replaceAll(' ', '-')}-${index - 5}`,
-            section: 'CDG', subsection: room,
-            title: template.title, formName: template.formName,
-            status: 'Niet gestart', owner: ''
-          });
-          return;
-        }
-
-        // The first six entries may come from old templates or custom records. Do not replace existing entries.
-        const hasTemplate = result.some(item => item.section === 'CDG' && item.subsection === room &&
-          (String(item.id).startsWith('cdg-atr-template-v1-') || item.formName === template.formName));
-        if (!hasTemplate) {
-          result.push({
-            id: `${idPrefix}${room.replaceAll(' ', '-')}-${index + 1}`,
-            section: 'CDG', subsection: room,
-            title: template.title, formName: template.formName,
-            status: 'Niet gestart', owner: ''
-          });
-        }
+      const roomSlug = room.replaceAll(' ', '-');
+      atrTemplates.slice(1, 6).forEach((template, index) => {
+        const id = `${originalPrefix}${roomSlug}-${index + 2}`;
+        if (result.some(item => item.section === 'CDG' && item.subsection === room &&
+          (item.id === id || item.formName === template.formName))) return;
+        result.push({ id, section: 'CDG', subsection: room, title: template.title,
+          formName: template.formName, status: 'Niet gestart', owner: '' });
+      });
+      atrTemplates.slice(6).forEach((template, index) => {
+        const id = `${lskPrefix}${roomSlug}-${index + 1}`;
+        if (result.some(item => item.section === 'CDG' && item.subsection === room &&
+          (item.id === id || item.formName === template.formName))) return;
+        result.push({ id, section: 'CDG', subsection: room, title: template.title,
+          formName: template.formName, status: 'Niet gestart', owner: '' });
+      });
+      groundingChecks.forEach((template, index) => {
+        const id = `${groundingPrefix}${roomSlug}-${index + 1}`;
+        if (result.some(item => item.id === id)) return;
+        result.push({ id, section: 'CDG', subsection: room, title: template.title,
+          formName: template.formName, status: 'Niet gestart', owner: '' });
       });
     });
     return result;
@@ -55,17 +63,17 @@
 
   const previousDefaults = defaultInspections;
   defaultInspections = () => ensureAtrInspections(previousDefaults());
-
   const previousNormalize = normalizeInspections;
   normalizeInspections = raw => ensureAtrInspections(previousNormalize(raw));
 
   inspections = ensureAtrInspections(inspections);
   render();
 
-  let authListenerAttached = false;
+  // Store the migration in the shared database only with the administrator account.
+  let listenerAttached = false;
   function attachAdminMigrationListener() {
-    if (authListenerAttached || !window.firebase?.apps?.length || typeof firebase.auth !== 'function' || !database) return;
-    authListenerAttached = true;
+    if (listenerAttached || !window.firebase?.apps?.length || typeof firebase.auth !== 'function' || !database) return;
+    listenerAttached = true;
     firebase.auth().onAuthStateChanged(user => {
       if (user?.uid !== 'e4pSID42LOdcnLHStTz1URPXBTf1') return;
       database.ref('keuringsvoortgang/inspections').once('value').then(snapshot => {
@@ -73,19 +81,19 @@
         const raw = Array.isArray(value) ? value : Object.values(value || {});
         const current = previousNormalize(raw);
         const migrated = ensureAtrInspections(current);
-        if (migrated.length !== current.length) {
-          return database.ref('keuringsvoortgang/inspections').set(migrated);
-        }
+        const complete = atrRooms.every(room => groundingChecks.every((_, index) =>
+          migrated.some(item => item.id === `${groundingPrefix}${room.replaceAll(' ', '-')}-${index + 1}`))) &&
+          !atrRooms.some(room => current.some(item => isLegacyCombinedGrounding(item, room)));
+        if (!complete) return database.ref('keuringsvoortgang/inspections').set(migrated);
       }).catch(error => {
         console.error(error);
-        showToast('De ATR-keuringen konden niet naar Firebase worden opgeslagen. Controleer je beheerdersrechten.');
+        showToast('De ATR-aardingskeuringen konden niet naar Firebase worden opgeslagen. Controleer je beheerdersrechten.');
       });
     });
   }
-
   const authTimer = setInterval(() => {
     attachAdminMigrationListener();
-    if (authListenerAttached) clearInterval(authTimer);
+    if (listenerAttached) clearInterval(authTimer);
   }, 250);
-  setTimeout(() => clearInterval(authTimer), 15000);
+  setTimeout(() => clearInterval(authTimer), 20000);
 })();
