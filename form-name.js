@@ -78,14 +78,19 @@
   document.head.append(style);
 
   const authUiScript = document.createElement('script');
-  authUiScript.src = new URL('vh-inspections.js?v=auth-approval-v3', document.currentScript.src).href;
+  authUiScript.src = new URL('vh-inspections.js?v=auth-approval-v4', document.currentScript.src).href;
   authUiScript.onerror = () => showToast('De Firebase-login kon niet worden geladen. Vernieuw de pagina en controleer de hostingbestanden.');
   document.head.append(authUiScript);
 
   const atrScript = document.createElement('script');
-  atrScript.src = new URL('atr-inspections.js?v=atr-inspections-v1', document.currentScript.src).href;
+  atrScript.src = new URL('atr-inspections.js?v=atr-inspections-v2', document.currentScript.src).href;
   atrScript.onerror = () => showToast('De ATR-keuringen konden niet worden geladen.');
   document.head.append(atrScript);
+
+  const cdgSectionsScript = document.createElement('script');
+  cdgSectionsScript.src = new URL('cdg-section-inspections.js?v=cdg-sections-v1', document.currentScript.src).href;
+  cdgSectionsScript.onerror = () => showToast('De keuringen voor sectie 1, 3 en 5 konden niet worden geladen.');
+  document.head.append(cdgSectionsScript);
 
   render();
 })();
