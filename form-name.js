@@ -2,6 +2,19 @@
 (() => {
   const baseInspectionRow = inspectionRow;
   const baseNormalizeInspections = normalizeInspections;
+  const cdgEquipmentRooms = ['HMI-ruimte', 'Omvormer 1 ruimte', 'UPS 400V ruimte', 'Omvormer 2 ruimte'];
+
+  // Add these spaces as individual CDG room panels, adjacent to Overig.
+  const overigIndex = cdgRooms.indexOf('Overig');
+  cdgEquipmentRooms.forEach((room, index) => {
+    if (!cdgRooms.includes(room)) cdgRooms.splice(overigIndex < 0 ? cdgRooms.length : overigIndex + index, 0, room);
+  });
+  const subsectionSelect = document.querySelector('#inspection-form [name="subsection"]');
+  if (subsectionSelect) cdgEquipmentRooms.forEach(room => {
+    if (![...subsectionSelect.options].some(option => option.value === room)) {
+      subsectionSelect.add(new Option(room, room));
+    }
+  });
 
   normalizeInspections = raw => baseNormalizeInspections(raw).map((item, index) => ({
     ...item,
@@ -91,6 +104,11 @@
   cdgSectionsScript.src = new URL('cdg-section-inspections.js?v=cdg-sections-v1', document.currentScript.src).href;
   cdgSectionsScript.onerror = () => showToast('De keuringen voor sectie 1, 3 en 5 konden niet worden geladen.');
   document.head.append(cdgSectionsScript);
+
+  const overigScript = document.createElement('script');
+  overigScript.src = new URL('cdg-overig-inspections.js?v=cdg-overig-v1', document.currentScript.src).href;
+  overigScript.onerror = () => showToast('De CDG Overig-keuringen konden niet worden geladen.');
+  document.head.append(overigScript);
 
   render();
 })();
