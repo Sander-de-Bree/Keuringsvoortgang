@@ -14,12 +14,13 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
   <script src="app.js?v=auth-require-20261124-2" defer></script>
   <script src="form-name.js?v=form-name-v1" defer></script>
+  <script src="cdg-room-inspections.js?v=cdg-ls-scada-v1" defer></script>
   <script src="vh-inspections.js?v=vh-inspections-v1" defer></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="Keuringsvoortgang startpagina"><span>Keurings<span class="brand-light">voortgang</span></span></a>
-    <div class="topbar-actions"><div class="topbar-project"><span class="live-dot"></span> Project <strong>GIGA Leopard</strong></div><button id="theme-toggle" class="theme-toggle" type="button" aria-label="Schakel thema"></button></div>
+    <div class="topbar-actions"><div class="topbar-project"><span class="live-dot"></span> Project <strong>GIGA Leopard</strong></div><button id="theme-toggle" class="theme-toggle" type="button" aria-label="Schakel thema">Thema</button></div>
   </header>
   <main class="page-shell">
     <section class="page-heading" aria-labelledby="page-title">
@@ -27,12 +28,12 @@
       <button class="button button-primary" id="add-inspection" type="button"><span aria-hidden="true">＋</span> Keuring toevoegen</button>
     </section>
     <section class="summary-grid" aria-label="Samenvatting keuringen">
-      <article class="summary-card summary-total"><div class="summary-label">Totaal keuringen</div><div class="summary-bottom"><strong id="total-count">0</strong><span class="summary-icon" aria-hidden="true">▤</span></div></article>
+      <article class="summary-card summary-total"><div class="summary-label">Totaal keuringen</div><div class="summary-bottom"><strong id="total-count">0</strong><span class="summary-icon" aria-hidden="true">◎</span></div></article>
       <article class="summary-card summary-approved"><div class="summary-label">Goedgekeurd</div><div class="summary-bottom"><strong id="approved-count">0</strong><span class="summary-icon" aria-hidden="true">✓</span></div></article>
       <article class="summary-card summary-attention"><div class="summary-label">Aandacht nodig</div><div class="summary-bottom"><strong id="attention-count">0</strong><span class="summary-icon" aria-hidden="true">!</span></div></article>
     </section>
     <section class="work-section" aria-labelledby="sections-title">
-      <div class="section-heading"><div><p class="eyebrow">VOORTGANG PER ONDERDEEL</p><h2 id="sections-title">Onderdelen en keuringen</h2><p class="section-hint">Wijzigingen worden gedeeld via Firebase en worden direct in andere geopende vensters bijgewerkt.</p></div>
+      <div class="section-heading"><div><p class="eyebrow">VOORTGANG PER ONDERDEEL</p><h2 id="sections-title">Onderdelen en keuringen</h2><p class="section-hint">Wijzigingen worden gedeeld via Firebase.</p></div>
         <label class="search-box"><span class="sr-only">Zoek keuringen</span><span aria-hidden="true">⌕</span><input id="search-input" type="search" placeholder="Zoek keuring..." autocomplete="off"></label>
       </div>
       <div class="overall-progress" aria-labelledby="overall-progress-title">
