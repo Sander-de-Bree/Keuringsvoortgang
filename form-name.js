@@ -60,7 +60,7 @@
   document.head.append(style);
 
   const authUiScript = document.createElement('script');
-  authUiScript.src = new URL('vh-inspections.js?v=auth-approval-v4', document.currentScript.src).href;
+  authUiScript.src = new URL('vh-inspections.js?v=auth-approval-v5', document.currentScript.src).href;
   authUiScript.onerror = () => showToast('De Firebase-login kon niet worden geladen. Vernieuw de pagina en controleer de hostingbestanden.');
   document.head.append(authUiScript);
   const atrScript = document.createElement('script');

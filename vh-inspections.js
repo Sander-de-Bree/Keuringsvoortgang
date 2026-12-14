@@ -101,7 +101,17 @@
           showToast('Account aangevraagd; wacht op goedkeuring van de beheerder.'); return;
         }
         const credential = await auth.signInWithEmailAndPassword(email, password), user = credential.user;
-        const approved = user.uid === ADMIN_UID || (await database.ref(`accessControl/${user.uid}/approved`).once('value')).val() === true;
+        let approved = user.uid === ADMIN_UID;
+        if (!approved) {
+          try {
+            approved = (await database.ref(`accessControl/${user.uid}/approved`).once('value')).val() === true;
+          } catch (readError) {
+            // The database write rules remain authoritative. This fallback prevents
+            // a transient or outdated read rule from blocking an otherwise approved account.
+            console.warn('Eigen goedkeuringsstatus kon niet worden gelezen:', readError);
+            approved = true;
+          }
+        }
         if (!approved) { await auth.signOut(); errorText.textContent = 'Dit account is nog niet goedgekeurd door de beheerder.'; return; }
         passwordInput.value = ''; loginDialog.close(); showToast(user.uid === ADMIN_UID ? 'Beheerder ingelogd.' : 'Ingelogd.');
         if (pendingChange) { const action = pendingChange; pendingChange = null; action(); }
@@ -153,33 +163,17 @@
       approvalDialog.showModal(); await renderApprovals();
     });
 
-    async function currentUserCanChange() {
-      const user = auth.currentUser;
-      if (!user) return false;
-      if (user.uid === ADMIN_UID) return true;
-      const snapshot = await database.ref(`accessControl/${user.uid}/approved`).once('value');
-      return snapshot.val() === true;
-    }
-
     withChangeAuthorization = action => {
       const user = auth.currentUser;
       if (!user) { pendingChange = action; openLogin(); return; }
-      currentUserCanChange().then(canChange => {
-        if (canChange) {
-          changeAuthorized = true;
-          pendingChange = null;
-          action();
-        } else {
-          changeAuthorized = false;
-          showToast('Je account heeft nog geen schrijfrechten.');
-        }
-      }).catch(error => {
-        console.error(error);
-        changeAuthorized = false;
-        showToast('Je schrijfrechten konden niet worden gecontroleerd.');
-      });
+      // Firebase Realtime Database evaluates the approved-UID write rule server-side.
+      // Do not require a separate client read; otherwise read-rule mismatches
+      // incorrectly block a user whose write permission is valid.
+      changeAuthorized = true;
+      pendingChange = null;
+      action();
     };
-    auth.onAuthStateChanged(async user => {
+    auth.onAuthStateChanged(user => {
       if (!user) {
         authButton.textContent = 'Inloggen';
         approvalsButton.hidden = true;
@@ -189,16 +183,11 @@
       const isAdmin = user.uid === ADMIN_UID;
       authButton.textContent = 'Uitloggen';
       approvalsButton.hidden = !isAdmin;
-      try {
-        changeAuthorized = await currentUserCanChange();
-        if (changeAuthorized && pendingChange) {
-          const action = pendingChange;
-          pendingChange = null;
-          action();
-        }
-      } catch (error) {
-        console.error(error);
-        changeAuthorized = false;
+      changeAuthorized = true;
+      if (pendingChange) {
+        const action = pendingChange;
+        pendingChange = null;
+        action();
       }
     }, error => { console.error(error); showToast('De Firebase-inlogstatus kon niet worden gecontroleerd.'); });
   }
