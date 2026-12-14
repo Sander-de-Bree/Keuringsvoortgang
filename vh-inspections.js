@@ -153,18 +153,53 @@
       approvalDialog.showModal(); await renderApprovals();
     });
 
+    async function currentUserCanChange() {
+      const user = auth.currentUser;
+      if (!user) return false;
+      if (user.uid === ADMIN_UID) return true;
+      const snapshot = await database.ref(`accessControl/${user.uid}/approved`).once('value');
+      return snapshot.val() === true;
+    }
+
     withChangeAuthorization = action => {
       const user = auth.currentUser;
       if (!user) { pendingChange = action; openLogin(); return; }
-      if (user.uid === ADMIN_UID) { action(); return; }
-      database.ref(`accessControl/${user.uid}/approved`).once('value').then(snapshot => snapshot.val() === true ? action() : showToast('Je account heeft nog geen schrijfrechten.')).catch(error => { console.error(error); showToast('Je schrijfrechten konden niet worden gecontroleerd.'); });
+      currentUserCanChange().then(canChange => {
+        if (canChange) {
+          changeAuthorized = true;
+          pendingChange = null;
+          action();
+        } else {
+          changeAuthorized = false;
+          showToast('Je account heeft nog geen schrijfrechten.');
+        }
+      }).catch(error => {
+        console.error(error);
+        changeAuthorized = false;
+        showToast('Je schrijfrechten konden niet worden gecontroleerd.');
+      });
     };
-    auth.onAuthStateChanged(user => {
-      const isAdmin = user?.uid === ADMIN_UID;
-      authButton.textContent = user ? 'Uitloggen' : 'Inloggen';
+    auth.onAuthStateChanged(async user => {
+      if (!user) {
+        authButton.textContent = 'Inloggen';
+        approvalsButton.hidden = true;
+        changeAuthorized = false;
+        return;
+      }
+      const isAdmin = user.uid === ADMIN_UID;
+      authButton.textContent = 'Uitloggen';
       approvalsButton.hidden = !isAdmin;
-      changeAuthorized = Boolean(user);
-      if (isAdmin && pendingChange) { const action = pendingChange; pendingChange = null; action(); }
+      try {
+        changeAuthorized = await currentUserCanChange();
+        if (changeAuthorized && pendingChange) {
+          const action = pendingChange;
+          pendingChange = null;
+          action();
+        }
+      } catch (error) {
+        console.error(error);
+        changeAuthorized = false;
+      }
     }, error => { console.error(error); showToast('De Firebase-inlogstatus kon niet worden gecontroleerd.'); });
   }
 })();
