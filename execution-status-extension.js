@@ -5,7 +5,7 @@
     'Restpunten open',
     'Goedgekeurd met restpunten'
   ];
-  const allStatuses = ['Niet gestart', ...extraStatuses, 'Goedgekeurd', 'Afgekeurd'];
+  const allStatuses = statuses;
   const approvedStatuses = new Set(['Goedgekeurd', 'Goedgekeurd met restpunten']);
   const attentionStatuses = new Set(['Restpunten open', 'Afgekeurd']);
 
@@ -30,7 +30,7 @@
   };
 
   sectionProgress = section => {
-    const items = inspections.filter(item => item.section === section);
+    const items = visibleInspections().filter(item => item.section === section);
     const approved = items.filter(item => approvedStatuses.has(item.status)).length;
     return { total: items.length, approved, percent: items.length ? Math.round(approved / items.length * 100) : 0 };
   };
@@ -92,12 +92,22 @@
   }
 
   function syncSummary() {
-    const approved = inspections.filter(item => approvedStatuses.has(item.status)).length;
-    const attention = inspections.filter(item => attentionStatuses.has(item.status)).length;
+    const activeInspections = visibleInspections();
+    const approved = activeInspections.filter(item => approvedStatuses.has(item.status)).length;
+    const attention = activeInspections.filter(item => attentionStatuses.has(item.status)).length;
     const approvedCount = document.getElementById('approved-count');
     const attentionCount = document.getElementById('attention-count');
     if (approvedCount) approvedCount.textContent = approved;
     if (attentionCount) attentionCount.textContent = attention;
+    const percent = activeInspections.length ? Math.round(approved / activeInspections.length * 100) : 0;
+    const progressCount = document.getElementById('overall-progress-count');
+    const progressPercent = document.getElementById('overall-progress-percent');
+    const progressBar = document.getElementById('overall-progress-bar');
+    const progressTrack = document.querySelector('.overall-progress-track');
+    if (progressCount) progressCount.textContent = `${approved} van ${activeInspections.length} goedgekeurd`;
+    if (progressPercent) progressPercent.textContent = `${percent}%`;
+    if (progressBar) progressBar.style.width = `${percent}%`;
+    if (progressTrack) progressTrack.setAttribute('aria-valuenow', String(percent));
   }
 
   const previousRender = render;
@@ -111,7 +121,7 @@
     document.querySelectorAll('.cdg-room').forEach(roomElement => {
       const roomName = roomElement.querySelector('[data-room]')?.dataset.room;
       if (!roomName) return;
-      const roomItems = inspections.filter(item => item.section === 'CDG' && item.subsection === roomName);
+      const roomItems = visibleInspections().filter(item => item.section === 'CDG' && item.subsection === roomName);
       const roomApproved = roomItems.filter(item => approvedStatuses.has(item.status)).length;
       const percent = roomItems.length ? Math.round(roomApproved / roomItems.length * 100) : 0;
       const progress = roomElement.querySelector('.cdg-room-toggle strong');
