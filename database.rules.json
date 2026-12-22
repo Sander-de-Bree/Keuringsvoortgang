@@ -11,6 +11,7 @@
     "accessRequests": {
       ".read": "auth != null && auth.uid === 'e4pSID42LOdcnLHStTz1URPXBTf1'",
       "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
         ".write": "auth != null && auth.uid === $uid"
       }
     },
